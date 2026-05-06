@@ -1,3 +1,8 @@
+// Polyfill global File and Blob for Node 18 (undici compatibility)
+const { File, Blob } = require('formdata-node');
+global.File = global.File || File;
+global.Blob = global.Blob || Blob;
+
 const { chromium } = require('playwright');
 const cheerio = require('cheerio');
 const { createObjectCsvWriter } = require('csv-writer');
@@ -39,6 +44,26 @@ function isExcluded(url) {
   return EXCLUDED_PATHS.some(p => path.startsWith(p));
 }
 
+function countSyllables(word) {
+  word = word.toLowerCase().replace(/[^a-z]/g, '');
+  if (!word.length) return 0;
+  word = word.replace(/e$/, '');
+  const matches = word.match(/[aeiouy]+/g);
+  return Math.max(1, matches ? matches.length : 1);
+}
+
+function fleschReadingEase(text) {
+  const sentences = text.split(/[.!?]+/).filter(s => s.trim().length > 0);
+  const words = text.split(/\s+/).filter(Boolean);
+  if (!sentences.length || !words.length) return 0;
+
+  const totalSyllables = words.reduce((sum, w) => sum + countSyllables(w), 0);
+  const score = 206.835
+    - 1.015 * (words.length / sentences.length)
+    - 84.6 * (totalSyllables / words.length);
+  return Math.round(Math.max(0, Math.min(100, score)));
+}
+
 function daysSince(dateString) {
   if (!dateString) return 9999;
   const date = new Date(dateString);
@@ -67,6 +92,8 @@ function daysSince(dateString) {
 
       if (!response) continue;
 
+      const finalUrl = page.url();
+
       const contentType = response.headers()['content-type'] || '';
       if (!contentType.includes('text/html')) continue;
 
@@ -94,7 +121,7 @@ function daysSince(dateString) {
         '';
 
       results.push({
-        url,
+        url: finalUrl,
         status,
         title,
         title_length: title.length,
@@ -105,8 +132,8 @@ function daysSince(dateString) {
         missing_alt_count: missingAltCount,
         internal_link_count: internalLinkCount,
         has_meta_description: metaDescription ? true : false,
-        duplicate_title: false, // will compute later
-        readability_grade: 0, // placeholder
+        duplicate_title: false,
+        readability_grade: fleschReadingEase(bodyText),
         days_since_update: daysSince(publishDate),
         noindex: metaRobots.includes('noindex')
       });
